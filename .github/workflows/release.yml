@@ -53,7 +53,10 @@ jobs:
           Copy-Item .hsis-src/src/Hsis.App/Hsis.ico "$env:RUNNER_TEMP\hsis-cli\Template\src\Hsis.App\Hsis.ico"
       - name: Build installer
         shell: pwsh
+        env:
+          HSIS_7ZIP_PATH: C:\Program Files\7-Zip\7z.exe
         run: |
+          if (-not (Test-Path -LiteralPath $env:HSIS_7ZIP_PATH)) { throw '7-Zip is missing from the runner.' }
           & "$env:RUNNER_TEMP\hsis-cli\hsis.exe" build "$env:GITHUB_WORKSPACE\installer\Hpdf.nsi" "-DAPP_VERSION=$env:APP_VERSION" "-DSOURCE_DIR=$env:GITHUB_WORKSPACE\artifacts\app" --version $env:APP_VERSION --output "$env:GITHUB_WORKSPACE\artifacts\installer"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installers = @(Get-ChildItem -Path 'artifacts/installer/Setup-*' -Filter "hPDF-$env:APP_VERSION-win-x64-Setup.exe" -File)
