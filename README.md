@@ -1,5 +1,7 @@
 # hPDF
 
+<img width="600" src="https://github.com/user-attachments/assets/156270db-56bb-4ef1-aae8-ec559d497988" />
+
 Windows 10 / 11 向けの PDF ページ編集アプリです。.NET 8 SDK を使用し、プロジェクトフォルダーで `dotnet run` を実行します。初回は NuGet への接続が必要です。
 
 ## リリース
