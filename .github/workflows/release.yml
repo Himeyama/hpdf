@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version (for example, v0.1.0)
+        required: true
+        default: v0.1.0
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            9.0.x
+      - name: Validate version
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+            throw 'Version must have the form v0.1.0.'
+          }
+          if (@($env:RELEASE_TAG.Substring(1).Split('.') | Where-Object { [long]$_ -gt 65535 }).Count) {
+            throw 'Version components must be at most 65535.'
+          }
+          "APP_VERSION=$($env:RELEASE_TAG.Substring(1))" >> $env:GITHUB_ENV
+      - name: Publish hPDF
+        shell: pwsh
+        run: |
+          dotnet publish Hpdf.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -p:Version=$env:APP_VERSION -o "$env:GITHUB_WORKSPACE\artifacts\app"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Check out HSIS v0.11.2
+        uses: actions/checkout@v4
+        with:
+          repository: Himeyama/hsis
+          ref: v0.11.2
+          path: .hsis-src
+          persist-credentials: false
+      - name: Build HSIS CLI
+        shell: pwsh
+        run: |
+          dotnet publish .hsis-src/src/Hsis.Cli/Hsis.Cli.csproj -c Release -r win-x64 --self-contained true -o "$env:RUNNER_TEMP\hsis-cli"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item .hsis-src/src/Hsis.App/Hsis.ico "$env:RUNNER_TEMP\hsis-cli\Template\src\Hsis.App\Hsis.ico"
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & "$env:RUNNER_TEMP\hsis-cli\hsis.exe" build "$env:GITHUB_WORKSPACE\installer\Hpdf.nsi" "-DAPP_VERSION=$env:APP_VERSION" "-DSOURCE_DIR=$env:GITHUB_WORKSPACE\artifacts\app" --version $env:APP_VERSION --output "$env:GITHUB_WORKSPACE\artifacts\installer"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installers = @(Get-ChildItem -Path 'artifacts/installer/Setup-*' -Filter "hPDF-$env:APP_VERSION-win-x64-Setup.exe" -File)
+          if ($installers.Count -ne 1) { throw 'Expected exactly one installer.' }
+          "INSTALLER_PATH=$($installers[0].FullName)" >> $env:GITHUB_ENV
+      - name: Create release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          $existingTag = git ls-remote --tags origin "refs/tags/$env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($existingTag) { throw "Tag $env:RELEASE_TAG already exists. Choose a new version." }
+          gh release create $env:RELEASE_TAG $env:INSTALLER_PATH --target $env:GITHUB_SHA --title "hPDF $env:RELEASE_TAG" --generate-notes
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
